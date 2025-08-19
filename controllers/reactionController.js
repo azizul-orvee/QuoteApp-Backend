@@ -1,4 +1,4 @@
-const { pool } = require('../config/db');
+const { getReactionRepository, getQuoteRepository, getUserRepository } = require('../config/database');
 const { formatResponse, formatError } = require('../utils/helpers');
 
 class ReactionController {
@@ -10,13 +10,15 @@ class ReactionController {
       const { id: quoteId } = req.params;
       const userId = req.user.id;
 
-      // Check if quote exists
-      const [quotes] = await pool.execute(
-        'SELECT id, author_id, likes_count FROM quotes WHERE id = ?',
-        [quoteId]
-      );
+      const quoteRepository = getQuoteRepository();
+      const reactionRepository = getReactionRepository();
 
-      if (quotes.length === 0) {
+      // Check if quote exists
+      const quote = await quoteRepository.findOne({
+        where: { id: parseInt(quoteId) }
+      });
+
+      if (!quote) {
         const { response, statusCode } = formatError(
           'Quote not found',
           null,
@@ -26,7 +28,7 @@ class ReactionController {
       }
 
       // Check if user is trying to like their own quote
-      if (quotes[0].author_id === userId) {
+      if (quote.author_id === userId) {
         const { response, statusCode } = formatError(
           'You cannot like your own quote',
           null,
@@ -36,73 +38,57 @@ class ReactionController {
       }
 
       // Check existing reaction
-      const [reactions] = await pool.execute(
-        'SELECT id, reaction_type FROM reactions WHERE user_id = ? AND quote_id = ?',
-        [userId, quoteId]
-      );
+      const existingReaction = await reactionRepository.findOne({
+        where: { user_id: userId, quote_id: parseInt(quoteId) }
+      });
 
       let action;
-      let newLikesCount = quotes[0].likes_count;
+      let newLikesCount = quote.likes_count;
 
-      if (reactions.length === 0) {
+      if (!existingReaction) {
         // No existing reaction - create like
-        await pool.execute(
-          'INSERT INTO reactions (user_id, quote_id, reaction_type) VALUES (?, ?, ?)',
-          [userId, quoteId, 'like']
-        );
+        const reaction = reactionRepository.create({
+          user_id: userId,
+          quote_id: parseInt(quoteId),
+          reaction_type: 'like'
+        });
+        await reactionRepository.save(reaction);
         newLikesCount += 1;
         action = 'liked';
       } else {
-        const existingReaction = reactions[0];
-        
         if (existingReaction.reaction_type === 'like') {
           // Remove like
-          await pool.execute(
-            'DELETE FROM reactions WHERE user_id = ? AND quote_id = ?',
-            [userId, quoteId]
-          );
+          await reactionRepository.delete(existingReaction.id);
           newLikesCount -= 1;
           action = 'unliked';
         } else {
           // Change from dislike to like
-          await pool.execute(
-            'UPDATE reactions SET reaction_type = ? WHERE user_id = ? AND quote_id = ?',
-            ['like', userId, quoteId]
-          );
+          await reactionRepository.update(existingReaction.id, { reaction_type: 'like' });
           newLikesCount += 1;
           action = 'liked';
         }
       }
 
       // Update quote likes count
-      await pool.execute(
-        'UPDATE quotes SET likes_count = ? WHERE id = ?',
-        [newLikesCount, quoteId]
-      );
+      await quoteRepository.update(parseInt(quoteId), { likes_count: newLikesCount });
 
-      // Get updated quote
-      const [updatedQuotes] = await pool.execute(
-        `SELECT 
-          q.id, 
-          q.content, 
-          q.author_id, 
-          q.author_name, 
-          q.likes_count, 
-          q.dislikes_count, 
-          q.created_at, 
-          q.updated_at,
-          u.username as author_username
-        FROM quotes q
-        LEFT JOIN users u ON q.author_id = u.id
-        WHERE q.id = ?`,
-        [quoteId]
-      );
+      // Get updated quote with author relation
+      const updatedQuote = await quoteRepository.findOne({
+        where: { id: parseInt(quoteId) },
+        relations: ['author']
+      });
+
+      // Transform quote to include author_username
+      const transformedQuote = {
+        ...updatedQuote,
+        author_username: updatedQuote.author?.username || updatedQuote.author_name
+      };
 
       const response = formatResponse(
         true,
         `Quote ${action} successfully`,
         {
-          quote: updatedQuotes[0],
+          quote: transformedQuote,
           action,
           userReaction: action === 'liked' ? 'like' : 'none'
         }
@@ -128,13 +114,15 @@ class ReactionController {
       const { id: quoteId } = req.params;
       const userId = req.user.id;
 
-      // Check if quote exists
-      const [quotes] = await pool.execute(
-        'SELECT id, author_id, dislikes_count FROM quotes WHERE id = ?',
-        [quoteId]
-      );
+      const quoteRepository = getQuoteRepository();
+      const reactionRepository = getReactionRepository();
 
-      if (quotes.length === 0) {
+      // Check if quote exists
+      const quote = await quoteRepository.findOne({
+        where: { id: parseInt(quoteId) }
+      });
+
+      if (!quote) {
         const { response, statusCode } = formatError(
           'Quote not found',
           null,
@@ -144,7 +132,7 @@ class ReactionController {
       }
 
       // Check if user is trying to dislike their own quote
-      if (quotes[0].author_id === userId) {
+      if (quote.author_id === userId) {
         const { response, statusCode } = formatError(
           'You cannot dislike your own quote',
           null,
@@ -154,73 +142,57 @@ class ReactionController {
       }
 
       // Check existing reaction
-      const [reactions] = await pool.execute(
-        'SELECT id, reaction_type FROM reactions WHERE user_id = ? AND quote_id = ?',
-        [userId, quoteId]
-      );
+      const existingReaction = await reactionRepository.findOne({
+        where: { user_id: userId, quote_id: parseInt(quoteId) }
+      });
 
       let action;
-      let newDislikesCount = quotes[0].dislikes_count;
+      let newDislikesCount = quote.dislikes_count;
 
-      if (reactions.length === 0) {
+      if (!existingReaction) {
         // No existing reaction - create dislike
-        await pool.execute(
-          'INSERT INTO reactions (user_id, quote_id, reaction_type) VALUES (?, ?, ?)',
-          [userId, quoteId, 'dislike']
-        );
+        const reaction = reactionRepository.create({
+          user_id: userId,
+          quote_id: parseInt(quoteId),
+          reaction_type: 'dislike'
+        });
+        await reactionRepository.save(reaction);
         newDislikesCount += 1;
         action = 'disliked';
       } else {
-        const existingReaction = reactions[0];
-        
         if (existingReaction.reaction_type === 'dislike') {
           // Remove dislike
-          await pool.execute(
-            'DELETE FROM reactions WHERE user_id = ? AND quote_id = ?',
-            [userId, quoteId]
-          );
+          await reactionRepository.delete(existingReaction.id);
           newDislikesCount -= 1;
           action = 'undisliked';
         } else {
           // Change from like to dislike
-          await pool.execute(
-            'UPDATE reactions SET reaction_type = ? WHERE user_id = ? AND quote_id = ?',
-            ['dislike', userId, quoteId]
-          );
+          await reactionRepository.update(existingReaction.id, { reaction_type: 'dislike' });
           newDislikesCount += 1;
           action = 'disliked';
         }
       }
 
       // Update quote dislikes count
-      await pool.execute(
-        'UPDATE quotes SET dislikes_count = ? WHERE id = ?',
-        [newDislikesCount, quoteId]
-      );
+      await quoteRepository.update(parseInt(quoteId), { dislikes_count: newDislikesCount });
 
-      // Get updated quote
-      const [updatedQuotes] = await pool.execute(
-        `SELECT 
-          q.id, 
-          q.content, 
-          q.author_id, 
-          q.author_name, 
-          q.likes_count, 
-          q.dislikes_count, 
-          q.created_at, 
-          q.updated_at,
-          u.username as author_username
-        FROM quotes q
-        LEFT JOIN users u ON q.author_id = u.id
-        WHERE q.id = ?`,
-        [quoteId]
-      );
+      // Get updated quote with author relation
+      const updatedQuote = await quoteRepository.findOne({
+        where: { id: parseInt(quoteId) },
+        relations: ['author']
+      });
+
+      // Transform quote to include author_username
+      const transformedQuote = {
+        ...updatedQuote,
+        author_username: updatedQuote.author?.username || updatedQuote.author_name
+      };
 
       const response = formatResponse(
         true,
         `Quote ${action} successfully`,
         {
-          quote: updatedQuotes[0],
+          quote: transformedQuote,
           action,
           userReaction: action === 'disliked' ? 'dislike' : 'none'
         }
@@ -246,13 +218,15 @@ class ReactionController {
       const { id: quoteId } = req.params;
       const userId = req.user.id;
 
-      // Check if quote exists
-      const [quotes] = await pool.execute(
-        'SELECT id FROM quotes WHERE id = ?',
-        [quoteId]
-      );
+      const quoteRepository = getQuoteRepository();
+      const reactionRepository = getReactionRepository();
 
-      if (quotes.length === 0) {
+      // Check if quote exists
+      const quote = await quoteRepository.findOne({
+        where: { id: parseInt(quoteId) }
+      });
+
+      if (!quote) {
         const { response, statusCode } = formatError(
           'Quote not found',
           null,
@@ -262,12 +236,11 @@ class ReactionController {
       }
 
       // Get user's reaction
-      const [reactions] = await pool.execute(
-        'SELECT reaction_type FROM reactions WHERE user_id = ? AND quote_id = ?',
-        [userId, quoteId]
-      );
+      const reaction = await reactionRepository.findOne({
+        where: { user_id: userId, quote_id: parseInt(quoteId) }
+      });
 
-      const userReaction = reactions.length > 0 ? reactions[0].reaction_type : 'none';
+      const userReaction = reaction ? reaction.reaction_type : 'none';
 
       const response = formatResponse(
         true,
@@ -294,13 +267,15 @@ class ReactionController {
     try {
       const { id: quoteId } = req.params;
 
-      // Check if quote exists
-      const [quotes] = await pool.execute(
-        'SELECT id, likes_count, dislikes_count FROM quotes WHERE id = ?',
-        [quoteId]
-      );
+      const quoteRepository = getQuoteRepository();
+      const reactionRepository = getReactionRepository();
 
-      if (quotes.length === 0) {
+      // Check if quote exists
+      const quote = await quoteRepository.findOne({
+        where: { id: parseInt(quoteId) }
+      });
+
+      if (!quote) {
         const { response, statusCode } = formatError(
           'Quote not found',
           null,
@@ -309,29 +284,30 @@ class ReactionController {
         return res.status(statusCode).json(response);
       }
 
-      // Get detailed reactions
-      const [reactions] = await pool.execute(
-        `SELECT 
-          r.id,
-          r.user_id,
-          r.reaction_type,
-          r.created_at,
-          u.username
-        FROM reactions r
-        LEFT JOIN users u ON r.user_id = u.id
-        WHERE r.quote_id = ?
-        ORDER BY r.created_at DESC`,
-        [quoteId]
-      );
+      // Get detailed reactions with user relations
+      const reactions = await reactionRepository.find({
+        where: { quote_id: parseInt(quoteId) },
+        relations: ['user'],
+        order: { created_at: 'DESC' }
+      });
+
+      // Transform reactions to include username
+      const transformedReactions = reactions.map(reaction => ({
+        id: reaction.id,
+        user_id: reaction.user_id,
+        reaction_type: reaction.reaction_type,
+        created_at: reaction.created_at,
+        username: reaction.user?.username || 'Unknown User'
+      }));
 
       const response = formatResponse(
         true,
         'Quote reactions retrieved successfully',
         {
           quoteId,
-          likesCount: quotes[0].likes_count,
-          dislikesCount: quotes[0].dislikes_count,
-          reactions
+          likesCount: quote.likes_count,
+          dislikesCount: quote.dislikes_count,
+          reactions: transformedReactions
         }
       );
 

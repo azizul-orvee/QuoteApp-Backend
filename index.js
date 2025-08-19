@@ -21,7 +21,6 @@ app.use(express.urlencoded({ extended: true }));
 // Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/quotes', require('./routes/quotes'));
-app.use('/api/reactions', require('./routes/reactions'));
 
 // Health check route
 app.get('/api/health', (req, res) => {
@@ -52,6 +51,5 @@ app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
   console.log(`📖 API Documentation: http://localhost:${PORT}/health`);
   console.log(`🔐 Auth endpoints: http://localhost:${PORT}/api/auth`);
-  console.log(`💬 Quotes endpoints: http://localhost:${PORT}/api/quotes`);
-  console.log(`👍 Reactions endpoints: http://localhost:${PORT}/api/reactions`);
+  console.log(`💬 Quotes & Reactions endpoints: http://localhost:${PORT}/api/quotes`);
 });
